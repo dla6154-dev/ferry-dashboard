@@ -1324,23 +1324,24 @@
                 setShowSaveMsg(true); setTimeout(() => setShowSaveMsg(false), 2000);
             };
 
-            const handleSaveVessel = (e) => {
+            const handleSaveVessel = async (e) => {
                 e.preventDefault();
                 const fd = new FormData(e.target);
-                const data = { 
-                    ...editingVessel, 
-                    psnshp_cd: fd.get('psnshp_cd'), 
-                    name: fd.get('name'), 
-                    company: fd.get('company'), 
-                    route: fd.get('route'), 
-                    routeType: fd.get('routeType'), 
-                    tonnage: Number(fd.get('tonnage')), 
-                    capacity: Number(fd.get('capacity')), 
-                    crew: Number(fd.get('crew')), 
-                    cargo: Number(fd.get('cargo')), 
-                    cars: Number(fd.get('cars')), 
-                    speed: Number(fd.get('speed')), 
-                    launchDate: fd.get('launchDate') 
+                const data = {
+                    ...editingVessel,
+                    psnshp_cd: fd.get('psnshp_cd'),
+                    name: fd.get('name'),
+                    company: fd.get('company'),
+                    route: fd.get('route'),
+                    routeType: fd.get('routeType'),
+                    tonnage: Number(fd.get('tonnage')),
+                    capacity: Number(fd.get('capacity')),
+                    crew: Number(fd.get('crew')),
+                    cargo: Number(fd.get('cargo')),
+                    cars: Number(fd.get('cars')),
+                    speed: Number(fd.get('speed')),
+                    launchDate: fd.get('launchDate'),
+                    remarks: fd.get('remarks') || ''
                 };
                 setVessels(prev => {
                     const next = editingVessel ? prev.map(v => v.id === editingVessel.id ? data : v) : [...prev, { ...data, id: Date.now() }];
@@ -1348,6 +1349,52 @@
                     return next;
                 });
                 setIsModalOpen(false);
+                const cd = (data.psnshp_cd || '').trim().toUpperCase();
+                if (!cd || !centerCode) return;
+                try {
+                    const res = await fetch(`${SUPABASE_URL}/rest/v1/vessel_specs?on_conflict=center_code,psnshp_cd`, {
+                        method: 'POST',
+                        headers: {
+                            'apikey': SUPABASE_ANON_KEY,
+                            'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
+                            'Content-Type': 'application/json',
+                            'Prefer': 'resolution=merge-duplicates'
+                        },
+                        body: JSON.stringify([{
+                            center_code: centerCode,
+                            psnshp_cd: cd,
+                            vessel_name: data.name || '',
+                            company: data.company || '',
+                            route_type: data.routeType || '',
+                            tonnage: data.tonnage || null,
+                            capacity: data.capacity || null,
+                            crew: data.crew || null,
+                            cargo: data.cargo || null,
+                            cars: data.cars || null,
+                            speed: data.speed || null,
+                            launch_date: data.launchDate || null,
+                            remarks: data.remarks || null,
+                            updated_at: new Date().toISOString()
+                        }])
+                    });
+                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                    setVesselSpecs(prev => {
+                        const next = { ...prev, [cd]: {
+                            ...(prev[cd] || {}),
+                            선명: data.name || '', 선사: data.company || '',
+                            항로구분: data.routeType || '', 톤수: data.tonnage || '',
+                            정원: data.capacity || '', 진수일: data.launchDate || '',
+                            속력: data.speed || '', 승무원: data.crew || '',
+                            적재량: data.cargo || '', 차량수: data.cars || '',
+                            비고: data.remarks || ''
+                        }};
+                        localStorage.setItem('vesselSpecs', JSON.stringify(next));
+                        return next;
+                    });
+                } catch (err) {
+                    console.warn('제원 서버 저장 실패:', err);
+                    alert('서버 저장에 실패했습니다: ' + err.message);
+                }
             };
 
             const handleBulkImport = () => {
