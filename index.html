@@ -6,6 +6,35 @@
     <link rel="icon" type="image/x-icon" href="./ferry_icon_ship.ico">
     <link rel="shortcut icon" href="./ferry_icon_ship.ico">
     <title>여객선 현황 모니터링</title>
+    <script>
+        // ?display=jindo : 진도사무소 전용 표시 모드.
+        // 어느 브라우저에서 열어도 같은 설정이 적용되고, 일반 화면의 저장값과 섞이지 않도록 저장 키를 분리한다.
+        (function () {
+            if (new URLSearchParams(location.search).get('display') !== 'jindo') return;
+            var PREFIX = 'jindoDisplay:';
+            var proto = Storage.prototype;
+            var get = proto.getItem, set = proto.setItem, remove = proto.removeItem;
+            proto.getItem = function (k) { return get.call(this, PREFIX + k); };
+            proto.setItem = function (k, v) { return set.call(this, PREFIX + k, v); };
+            proto.removeItem = function (k) { return remove.call(this, PREFIX + k); };
+
+            localStorage.setItem('centerCode', '9457');
+            localStorage.setItem('centerName', '진도사무소');
+            if (!localStorage.getItem('selectedRoutes')) {
+                localStorage.setItem('selectedRoutes', JSON.stringify(['우수영-상태동리', '진도-서거차', '진도-제주', '진도-죽도', '율목-진도', '쉬미-가사']));
+            }
+            var KEY = 'mokpo_port_monitor_data_v45_route_sync';
+            var saved = {};
+            try { saved = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) {}
+            saved.statsScale = 2.5;       // 제목행
+            saved.headerFontScale = 2.5;  // 헤더행
+            saved.uiScale = 1.1;          // 데이터행
+            saved.columnCount = 1;
+            saved.visibleColumns = Object.assign({}, saved.visibleColumns, { inspection: false, remarks: false });
+            saved.columnWidths = Object.assign({}, saved.columnWidths, { company: 150, route: 150, cargo: 90, launchDate: 90, age: 200 });
+            localStorage.setItem(KEY, JSON.stringify(saved));
+        })();
+    </script>
     <!-- Tailwind CSS CDN -->
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- React & Babel CDN -->
@@ -1211,6 +1240,32 @@
                 window.addEventListener('resize', recalcLayout);
                 return () => window.removeEventListener('resize', recalcLayout);
             }, [recalcLayout]);
+
+            // 진도사무소 표시 모드: 행 높이는 rowHeight × 데이터행 배율로 그려지므로,
+            // 실제 표 영역 높이와 선박 수로 행 높이를 다시 계산해 선박이 모두 한 화면에 들어오게 한다.
+            useEffect(() => {
+                if (new URLSearchParams(location.search).get('display') !== 'jindo') return;
+                const id = requestAnimationFrame(() => {
+                    const boxes = mainRef.current ? [...mainRef.current.querySelectorAll('.overflow-y-auto')] : [];
+                    const fits = boxes.map(el => {
+                        const rows = el.querySelectorAll('tbody tr').length;
+                        return rows ? (el.clientHeight / rows - 2) / (uiScale || 1) : Infinity;
+                    });
+                    const fit = Math.min(...fits);
+                    if (!isFinite(fit)) return;
+                    const target = Math.max(20, Math.min(80, Math.floor(fit * 10) / 10));
+                    if (Math.abs(target - rowHeight) >= 0.5) {
+                        setRowHeight(target);
+                        setFontScale(Math.max(0.8, Math.min(2.0, target / 32)));
+                        return;
+                    }
+                    // 행 높이를 맞췄는데도 내용(두 줄 선사명 등) 때문에 넘치면 글자를 5%씩 줄인다
+                    if (boxes.some(el => el.scrollHeight > el.clientHeight + 1)) {
+                        setFontScale(f => Math.max(0.6, f * 0.95));
+                    }
+                });
+                return () => cancelAnimationFrame(id);
+            });
 
             // 드래그 앤 드롭 로직
             const moveCompanyOrder = (draggedKey, targetKey) => {
